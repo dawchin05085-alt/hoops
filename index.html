@@ -435,7 +435,7 @@ $('pBack').onclick=$('quit').onclick=$('bHome').onclick=$('bCancel').onclick=hom
 $('mute').onclick=()=>{mute=!mute;$('mute').textContent=mute?'靜音':'有聲'};
 $('bAgain').onclick=()=>{if(mode==='host'){again[0]=true;$('oMsg').textContent='等對方按再來一場…';tryAgain()}else if(mode==='guest'){tx({k:'again',c:myCh});$('oMsg').textContent='等對方按再來一場…'}else{if(mode==='cpu'||mode==='local')chs=[myCh,foe];start(mode,myCourt)}};
 $('tStat').onclick=()=>tab(false);$('tPick').onclick=()=>tab(true);
-function tryAgain(){if(again[0]&&again[1]){chs[0]=myCh;bc(startMsg());start('host',myCourt)}}
+function tryAgain(){if(again[0]&&again[1]){chs[0]=myCh;gid++;bc(startMsg());start('host',myCourt)}}
 const who=i=>names[i]||(me===i?'你':me===1-i?'對手':i?'右邊':'左邊');
 function roast(k,n){const L=[];if(k.wh>=2&&k.wh>=k.pw)L.push(n+'揮空 '+k.wh+' 拳，都在打蚊子');if(k.a3>=3&&!k.m3)L.push(n+'三分 '+k.a3+' 投 0 中，打鐵大師');if(k.a>=5&&k.m/k.a<=.25)L.push(n+'命中率 '+Math.round(k.m/k.a*100)+'%，籃框有這麼小嗎');if(k.pw>=3)L.push(n+'扁中 '+k.pw+' 拳，這是籃球賽嗎');if(k.blk>=2)L.push(n+'送出 '+k.blk+' 個火鍋');if(k.dk>=3)L.push(n+'灌了 '+k.dk+' 球');if(k.stl>=4)L.push(n+'抄了 '+k.stl+' 次，手很髒');if(k.a>=4&&k.m/k.a>=.75)L.push(n+'命中率 '+Math.round(k.m/k.a*100)+'%，手感發燙');return L[0]}
 function statUI(k){const el=$('oStat');el.replaceChildren();if(!k||!k[0]||!k[1])return;const add=(c,t)=>{const e=document.createElement('div');e.className=c;e.textContent=t;return e},pc=(m,a)=>a?m+'/'+a+'（'+Math.round(m/a*100)+'%）':'0/0',T=add('stat','');
@@ -446,13 +446,14 @@ function finish(win,s,k){if(ovShown)return;ovShown=true;$('oTitle').textContent=
 function dead(msg){if(mode==='demo'&&$('wait').hidden)return;closeNet();mode='ended';$('oTitle').textContent='連線中斷';$('oScore').textContent='';$('oMsg').textContent=msg;$('bAgain').hidden=$('oSide').hidden=$('oEmo').hidden=true;show('over')}
 
 /* ========== 連線（PeerJS：房主計算，來賓傳按鍵） ========== */
-const PRE='dunk-brawl-v18-',ROOMS=8; // 固定 1~8 號房，首頁才能逐間詢問有沒有人
+const PRE='dunk-brawl-v19-',ROOMS=8; // 固定 1~8 號房，首頁才能逐間詢問有沒有人
 let libP=null;const lib=()=>window.Peer?Promise.resolve():libP=libP||new Promise((ok,no)=>{const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js';s.onload=ok;s.onerror=()=>{libP=null;s.remove();no()};document.head.append(s)});
 const opts=()=>window.PEER_OPTS||{};
 function tx(o){if(conn&&conn.open)try{conn.send(o)}catch(e){}}
 // 廣播給對手和所有觀戰者；觀戰者網路塞住時跳過畫面更新
 function bc(o){tx(o);for(const c of specs)if(c.open&&!(o.k==='s'&&c.dataChannel&&c.dataChannel.bufferedAmount>60000))try{c.send(o)}catch(e){}}
-const MAX_SPEC=8,startMsg=()=>({k:'start',court:myCourt,c:chs,n:names,a:myAbil?1:0,p:myFight?1:0,g:goal});
+let gid=Date.now()%1e6; // 每一場的編號：上一場還在路上的訊號要丟掉，不然會蓋掉新場的按鍵計數
+const MAX_SPEC=8,startMsg=()=>({k:'start',gi:gid,court:myCourt,c:chs,n:names,a:myAbil?1:0,p:myFight?1:0,g:goal});
 function waitUI(t,c,m,sh){awake();$('wTitle').textContent=t;$('wCode').textContent=c;$('wMsg').textContent=m;$('bShare').hidden=!sh;show('wait')}
 const lookers=new Set(),roomInfo=()=>({k:'room',st:mode==='host'?(S.phase==='over'?'over':'play'):'wait',n:mode==='host'?names:[nick(),''],c:mode==='host'?chs:[myCh],s:S.s,g:goal,a:myAbil?1:0,p:myFight?1:0,w:specs.size});
 setInterval(()=>{if(lookers.size&&peer){const o=roomInfo();for(const c of lookers)if(c.open)try{c.send(o)}catch(e){}}},2000);
@@ -475,9 +476,9 @@ async function host(keep,next){audio();closeNet();
    if(d.k==='hi'&&c!==conn&&!specs.has(c)){
     if(d.w||conn||mode==='host'){if(specs.size>=MAX_SPEC){c.send({k:'full'});setTimeout(()=>c.close(),500);return}
      specs.add(c);watchers=specs.size;c.send({k:'watch'});if(mode==='host')c.send(startMsg());else $('wMsg').textContent='已有 '+watchers+' 人等著觀戰，還缺一位對手。';return}
-    conn=c;oppId=String(d.id||'');lastRx=performance.now();me=0;chs=[myCh,clamp(d.c|0,0,NC-1)];names=[nick(),String(d.n||'').slice(0,8)];bc(startMsg());start('host',myCourt);return}
+    conn=c;oppId=String(d.id||'');gq=0;gid++;lastRx=performance.now();me=0;chs=[myCh,clamp(d.c|0,0,NC-1)];names=[nick(),String(d.n||'').slice(0,8)];bc(startMsg());start('host',myCourt);return}
    if(c!==conn)return;lastRx=performance.now();
-   if(d.k==='i'&&mode==='host'){if(+d.q>gq){gq=+d.q;gqAt=performance.now()}rtt=+d.r||0;const n=+d.n;if(n>inp[1].n)inp[1].n=n;inp[1].h=!!d.h;inp[1].m=clamp(d.m|0,-1,1);if(+d.a>inp[1].a)inp[1].a=+d.a;if(+d.d>inp[1].d)inp[1].d=d.d|0}
+   if(d.k==='i'&&mode==='host'){if(d.gi!==gid||+d.q<gq)return;if(+d.q>gq){gq=+d.q;gqAt=performance.now()}rtt=+d.r||0;const n=+d.n;if(n>inp[1].n)inp[1].n=n;inp[1].h=!!d.h;inp[1].m=clamp(d.m|0,-1,1);if(+d.a>inp[1].a)inp[1].a=+d.a;if(+d.d>inp[1].d)inp[1].d=d.d|0}
    if(d.k==='again'){again[1]=true;chs[1]=clamp(d.c|0,0,NC-1);if(ovShown&&!again[0])$('oMsg').textContent='對方想再來一場';tryAgain()}});
   c.on('close',()=>{lookers.delete(c);if(specs.delete(c))watchers=specs.size;if(c===conn)conn=null});c.on('error',()=>{})});
  p.on('error',e=>{if(p!==peer||conn)return;if(e.type==='unavailable-id'){if(keep&&keepN++<5)retry=setTimeout(()=>host(true),2500);else if(keep)host();else host(false,true)}else if(e.type!=='peer-unavailable')$('wMsg').textContent='連線伺服器沒有回應，請取消後再試一次。'});
@@ -489,8 +490,8 @@ function wire(p,code,sit,setSit){const c=conn=p.connect(PRE+code,{serialization:
   if(d.k==='em'){if(inGame())addEmo(clamp(d.w|0,0,2),d.e|0,d.n);return}
   if(d.k==='full'){closeNet();$('wMsg').textContent='這個房間的觀戰人數滿了。'}
   if(d.k==='watch'){seated=true;setSit(true);if(!inGame())waitUI('觀戰',code+' 號房','已進入房間，比賽開始就會出現畫面。',false)}
-  if(d.k==='start'&&Array.isArray(d.c)&&Array.isArray(d.n)){rj=0;clearTimeout(rjT);me=sit()?-1:1;abil=!!d.a;fight=d.p!==0;goal=GOALS.includes(d.g)?d.g:11;chs=d.c.map(v=>clamp(v|0,0,NC-1));names=d.n.map(v=>String(v).slice(0,8));const kn=inp[1].n,ka=inp[1].a,kd=inp[1].d;start(sit()?'watch':'guest',clamp(d.court|0,0,2));if(d.re){inp[1].n=Math.max(kn,d.cn|0);inp[1].a=Math.max(ka,d.ca|0);inp[1].d=Math.max(kd,d.cd|0)}if(d.re)ban={s:'接回比賽',u:performance.now()+1000}}
-  if(d.k==='s'&&inGame()&&Array.isArray(d.p)&&Array.isArray(d.b)){if(snaps.length&&d.t<=snaps[snaps.length-1].t)return;snaps.push(d);if(snaps.length>30)snaps.shift();const o=performance.now()/1e3-d.t;off=off===null||o<off?o:off+(o-off)*.01;if(mode==='guest'&&d.f)correct(d)}});
+  if(d.k==='start'&&Array.isArray(d.c)&&Array.isArray(d.n)){rj=0;clearTimeout(rjT);gid=d.gi;me=sit()?-1:1;abil=!!d.a;fight=d.p!==0;goal=GOALS.includes(d.g)?d.g:11;chs=d.c.map(v=>clamp(v|0,0,NC-1));names=d.n.map(v=>String(v).slice(0,8));const kn=inp[1].n,ka=inp[1].a,kd=inp[1].d;start(sit()?'watch':'guest',clamp(d.court|0,0,2));if(d.re){inp[1].n=Math.max(kn,d.cn|0);inp[1].a=Math.max(ka,d.ca|0);inp[1].d=Math.max(kd,d.cd|0)}if(d.re)ban={s:'接回比賽',u:performance.now()+1000}}
+  if(d.k==='s'&&inGame()&&d.gi===gid&&Array.isArray(d.p)&&Array.isArray(d.b)){if(snaps.length&&d.t<=snaps[snaps.length-1].t)return;snaps.push(d);if(snaps.length>30)snaps.shift();const o=performance.now()/1e3-d.t;off=off===null||o<off?o:off+(o-off)*.01;if(mode==='guest'&&d.f)correct(d)}});
  c.on('close',()=>{if(c===conn&&(inGame()||seated))rejoin()});c.on('error',()=>{});return c}
 // 斷線（切去別的 App、鎖屏、換網路）後自動接回，最多試 40 秒
 const GIVEUP=40000;
@@ -555,12 +556,14 @@ function correct(d){const now=performance.now(),old=[...S.p,S.b].map((o,i)=>[o.x
  S=N;const k=Math.round(clamp(now-from,0,250)/TICK);for(let i=0;i<k;i++)step(S,[d.i0,logAt(now-(k-i)*TICK)],1/120);
  predT=now;remote=d.i0;[...S.p,S.b].forEach((o,i)=>{const x=old[i][0]-o.x,y=old[i][1]-o.y;err[i]=first||Math.hypot(x,y)>170?[0,0]:[x,y]})}
 let remote={n:0,h:false,m:0,a:0,d:0};
-function sendI(){logI();tx({k:'i',q:Math.round(performance.now()*10)/10+1,r:Math.round(rtt),n:inp[1].n,h:inp[1].h?1:0,m:inp[1].m,a:inp[1].a,d:inp[1].d})}
+function sendI(){logI();tx({k:'i',gi:gid,q:Math.round(performance.now()*10)/10+1,r:Math.round(rtt),n:inp[1].n,h:inp[1].h?1:0,m:inp[1].m,a:inp[1].a,d:inp[1].d})}
 $('game').addEventListener('pointerdown',e=>{e.preventDefault();audio();if(e.pointerType==='mouse'&&!e.target.dataset.k)return;const p=pick(e);if(p){ptr.set(e.pointerId,p);sync()}});
 addEventListener('pointermove',e=>{const v=ptr.get(e.pointerId);if(!v||'jp'.includes(v.k))return;const p=pick(e,v);if(p&&p.k!==v.k){ptr.set(e.pointerId,p);sync()}});
 for(const t of['pointerup','pointercancel'])addEventListener(t,e=>{if(ptr.delete(e.pointerId))sync()});
 addEventListener('contextmenu',e=>{if(e.target.tagName!=='INPUT')e.preventDefault()});
-$('game').addEventListener('touchstart',e=>e.preventDefault(),{passive:false}); // 擋掉 iPhone 邊緣返回手勢、長按放大鏡、雙擊縮放
+// iPhone 偶爾漏掉「手指放開」：用螢幕上實際的手指數校正，避免按鍵卡住
+function fixPtr(e){let ch=false;while(ptr.size>e.touches.length){ptr.delete(ptr.keys().next().value);ch=true}if(ch)sync()}
+$('game').addEventListener('touchstart',e=>{e.preventDefault();fixPtr(e)},{passive:false});for(const t of['touchend','touchcancel'])addEventListener(t,e=>setTimeout(()=>fixPtr(e),0)); // 擋掉 iPhone 邊緣返回手勢、長按放大鏡、雙擊縮放
 addEventListener('pointerup',()=>audio());addEventListener('touchend',()=>audio());
 document.addEventListener('touchmove',e=>{if(e.target.closest('#game'))e.preventDefault()},{passive:false});
 const tapT=[{m:0,t:0},{m:0,t:0}]; // 連點兩下方向鍵 = 衝刺
@@ -570,7 +573,7 @@ addEventListener('keydown',e=>{if(!e.repeat){audio();key(e,true)}});addEventList
 
 /* ========== 主迴圈 ========== */
 const r1=v=>Math.round(v*10)/10,r3=v=>Math.round(v*1e3)/1e3;
-function pack(){const b=S.b;return{k:'s',t:r3(S.t),p:S.p.map(p=>[r1(p.x),r1(p.y),r3(p.th),r3(p.a),p.gr?1:0,Math.round(p.vy),p.stun>0?1:0,p.f,Math.round(p.sta),Math.round(p.vx),Math.round(p.len)]),b:[r1(b.x),r1(b.y),r3(b.rot),b.r,b.h,b.h<0?99:Math.ceil(st(b.h).clk-b.ht)],s:S.s,ph:S.phase,w:S.win,e:S.ev,v:specs.size,...(S.phase==='over'?{kk:S.k}:{})}}
+function pack(){const b=S.b;return{k:'s',gi:gid,t:r3(S.t),p:S.p.map(p=>[r1(p.x),r1(p.y),r3(p.th),r3(p.a),p.gr?1:0,Math.round(p.vy),p.stun>0?1:0,p.f,Math.round(p.sta),Math.round(p.vx),Math.round(p.len)]),b:[r1(b.x),r1(b.y),r3(b.rot),b.r,b.h,b.h<0?99:Math.ceil(st(b.h).clk-b.ht)],s:S.s,ph:S.phase,w:S.win,e:S.ev,v:specs.size,...(S.phase==='over'?{kk:S.k}:{})}}
 function view(p,b,s,phase,stall){return{court:S.court,p,b,s,phase,c:chs,n:names,me,show:mode!=='demo',lastw,stall}}
 function predictView(now,dt){const N=snaps[snaps.length-1];if(!N)return view(S.p,S.b,[0,0],'play',true);
  const lag=now-lastRx;if(lag<300){logI();while(predT+TICK<=now){predT+=TICK;step(S,[remote,inp[1]],1/120)}}else predT=now;
