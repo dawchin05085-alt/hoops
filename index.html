@@ -422,7 +422,7 @@ function start(m,court){mode=m;S=newGame(court,m!=='demo'&&$('mods').checked);in
  if(m!=='demo')ban={s:(abil?'能力差異':'純外觀')+(fight?'':'・不扁人'),u:performance.now()+1300};keys.clear();$('ctl0').hidden=m==='guest'||m==='watch';$('ctl1').hidden=m!=='local'&&m!=='guest';$('pads').classList.toggle('duo',m==='local');$('pads').classList.toggle('peace',!fight);padUI();show(m==='demo'?'menu':null)}
 function home(){closeNet();abil=myAbil;goal=myGoal;fight=myFight;me=0;chs=[myCh,(myCh+1)%NC];names=['',''];start('demo',myCourt)}
 const myId=(()=>{let v=null;try{v=sessionStorage.getItem('yb_id')}catch(e){}if(!v){v=Math.random().toString(36).slice(2,12);try{sessionStorage.setItem('yb_id',v)}catch(e){}}return v})();
-function closeNet(){clearTimeout(retry);clearTimeout(rjT);rj=0;const p=peer;bc({k:'bye'});conn=peer=null;specs.clear();lookers.clear();watchers=0;if(p)setTimeout(()=>{try{p.destroy()}catch(e){}},400)}
+function closeNet(){clearTimeout(retry);clearTimeout(rjT);rj=0;const p=peer;bc({k:'bye'});conn=peer=null;specs.clear();gate=null;watchers=0;if(p)setTimeout(()=>{try{p.destroy()}catch(e){}},400)}
 let foe=1,pGo=null,pDraw=null;
 function full(){if(!touch()||!document.fullscreenEnabled||document.fullscreenElement)return;document.documentElement.requestFullscreen().then(()=>screen.orientation&&screen.orientation.lock&&screen.orientation.lock('landscape')).catch(()=>{})}
 let wl=null;async function awake(){try{if(!wl||wl.released)wl=await navigator.wakeLock.request('screen')}catch(e){}} // 等人、觀戰時不讓螢幕關掉
@@ -446,17 +446,28 @@ function finish(win,s,k){if(ovShown)return;ovShown=true;$('oTitle').textContent=
 function dead(msg){if(mode==='demo'&&$('wait').hidden)return;closeNet();mode='ended';$('oTitle').textContent='連線中斷';$('oScore').textContent='';$('oMsg').textContent=msg;$('bAgain').hidden=$('oSide').hidden=$('oEmo').hidden=true;show('over')}
 
 /* ========== 連線（PeerJS：房主計算，來賓傳按鍵） ========== */
-const PRE='dunk-brawl-v19-',ROOMS=8; // 固定 1~8 號房，首頁才能逐間詢問有沒有人
+const PRE='dunk-brawl-v20-',ROOMS=8; // 固定 1~8 號房，首頁才能逐間詢問有沒有人
 let libP=null;const lib=()=>window.Peer?Promise.resolve():libP=libP||new Promise((ok,no)=>{const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js';s.onload=ok;s.onerror=()=>{libP=null;s.remove();no()};document.head.append(s)});
-const opts=()=>window.PEER_OPTS||{};
+const opts=()=>({config:{iceServers:[{urls:['stun:stun.l.google.com:19302','stun:stun.cloudflare.com:3478']},{urls:['turn:eu-0.turn.peerjs.com:3478','turn:us-0.turn.peerjs.com:3478'],username:'peerjs',credential:'peerjsp'}],iceCandidatePoolSize:2},...window.PEER_OPTS});
+// 房間資訊走配對伺服器，不建立手機直連（之前每間都建直連，iPhone 會越來越慢）。
+// 伺服器只轉送標準格式，所以把資料夾在連線請求的 metadata；收到時自己攔下來，不交給 PeerJS 建連線
+let tpl=null;const sdpTpl=()=>tpl=tpl||(async()=>{const pc=new RTCPeerConnection();pc.createDataChannel('x');const o=await pc.createOffer();pc.close();return{type:o.type,sdp:o.sdp}})();
+const sig=(p,dst,db,sdp)=>{const id='dc_'+Math.random().toString(36).slice(2,12);try{p.socket.send({type:'OFFER',payload:{sdp,type:'data',connectionId:id,metadata:{db:JSON.stringify(db)},label:id,reliable:false,serialization:'json'},dst})}catch(e){}};
+// 配對伺服器每條連線平均每秒約只收 1 個訊息，超過會被切斷，所以房主回覆也要限速
+const asks=new Map();let tok=4;
+function answer(){if(!peer||!peer.open||gate){asks.clear();return}while(tok>0&&asks.size){const[src,sdp]=asks.entries().next().value;asks.delete(src);tok--;sig(peer,src,roomInfo(),sdp)}}
+setInterval(()=>{tok=Math.min(4,tok+1);if(asks.size)answer()},1100);
+// 每條配對連線累計收到約 100 則後，伺服器就不再轉送；快到之前先換一條（同一個房號，手機直連和比賽不受影響）
+const renew=p=>{if(p._rx<55||!p.open||p.disconnected||p.destroyed)return false;p._rx=0;p._ren=true;try{p.disconnect();p.reconnect()}catch(e){}p._ren=false;return true};
+setInterval(()=>{const p=peer;if(p&&p._rx!==undefined&&!gate&&!rj){if(p._rx>=85||performance.now()-(p._join||0)>6000)renew(p)}},1000);
+const tapSig=(p,fn)=>{const h=p._handleMessage.bind(p);p._rx=0;p._handleMessage=m=>{if(m&&m.type!=='OPEN'){p._rx++;p._last=performance.now()}const q=m&&m.type==='OFFER'&&m.payload,db=q&&q.metadata&&q.metadata.db;if(typeof db!=='string')return h(m);try{fn(String(m.src),JSON.parse(db),q.sdp)}catch(e){}}};
 function tx(o){if(conn&&conn.open)try{conn.send(o)}catch(e){}}
 // 廣播給對手和所有觀戰者；觀戰者網路塞住時跳過畫面更新
 function bc(o){tx(o);for(const c of specs)if(c.open&&!(o.k==='s'&&c.dataChannel&&c.dataChannel.bufferedAmount>60000))try{c.send(o)}catch(e){}}
 let gid=Date.now()%1e6; // 每一場的編號：上一場還在路上的訊號要丟掉，不然會蓋掉新場的按鍵計數
 const MAX_SPEC=8,startMsg=()=>({k:'start',gi:gid,court:myCourt,c:chs,n:names,a:myAbil?1:0,p:myFight?1:0,g:goal});
 function waitUI(t,c,m,sh){awake();$('wTitle').textContent=t;$('wCode').textContent=c;$('wMsg').textContent=m;$('bShare').hidden=!sh;show('wait')}
-const lookers=new Set(),roomInfo=()=>({k:'room',st:mode==='host'?(S.phase==='over'?'over':'play'):'wait',n:mode==='host'?names:[nick(),''],c:mode==='host'?chs:[myCh],s:S.s,g:goal,a:myAbil?1:0,p:myFight?1:0,w:specs.size});
-setInterval(()=>{if(lookers.size&&peer){const o=roomInfo();for(const c of lookers)if(c.open)try{c.send(o)}catch(e){}}},2000);
+const roomInfo=()=>({k:'room',st:mode==='host'?(S.phase==='over'?'over':'play'):'wait',n:mode==='host'?names:[nick(),''],c:mode==='host'?chs:[myCh],s:S.s,g:goal,a:myAbil?1:0,p:myFight?1:0,w:specs.size});
 const link=()=>location.href.split(/[?#]/)[0]+'?r='+roomCode+(myAbil?'-a':'')+'&openExternalBrowser=1';
 let slots=[],keepN=0;
 async function host(keep,next){audio();closeNet();
@@ -464,10 +475,11 @@ async function host(keep,next){audio();closeNet();
  if(!keep){if(!slots.length)return waitUI('房間都滿了','','8 間房都有人在用，可以先回首頁觀戰。',false);roomCode=String(slots.shift())}
  if(!next)waitUI('開房間中',roomCode+' 號房','連線中…',false);try{await lib()}catch(e){return $('wMsg').textContent='載入連線元件失敗，請檢查網路後重試。'}
  if($('wait').hidden)return;const p=peer=new Peer(PRE+roomCode,{...opts(),token:myId});
- p.on('open',()=>{if(p===peer&&!conn){keepN=0;store.set('room',roomCode);waitUI('房間開好了',roomCode+' 號房','朋友打開首頁就看得到這間房，也可以把連結傳給他。第一個加入的人上場，其他人觀戰。請停在這一頁等。',true)}});
- p.on('connection',c=>{if(p!==peer)return;
+ tapSig(p,(src,d,sdp)=>{if(p===peer&&d==='info'){asks.set(src,sdp);if(asks.size>30)asks.delete(asks.keys().next().value);answer()}});
+ retry=setTimeout(()=>{if(p===peer&&!p.open&&!conn){$('wMsg').textContent='配對伺服器回應比較慢，重試中…';host(true)}},7000);
+ p.on('open',()=>{if(p===peer&&!conn&&!p._seen){p._seen=true;clearTimeout(retry);keepN=0;store.set('room',roomCode);waitUI('房間開好了',roomCode+' 號房','朋友打開首頁就看得到這間房，也可以把連結傳給他。第一個加入的人上場，其他人觀戰。請停在這一頁等。',true)}});
+ p.on('connection',c=>{if(p!==peer)return;p._join=performance.now();
   c.on('data',d=>{if(p!==peer||!d||typeof d!=='object')return;
-   if(d.k==='info'){if(lookers.size<30){lookers.add(c);c.send(roomInfo())}return}
    if(d.k==='em'){const now=performance.now(),w=c===conn?1:specs.has(c)?2:-1,e=d.e|0;if(w<0||mode!=='host'||now-(c._e||0)<400||!EMO[e])return;c._e=now;const o={k:'em',w,e,n:c._n||''};addEmo(w,e,o.n);for(const x of[conn,...specs])if(x&&x!==c&&x.open)try{x.send(o)}catch(_){}return}
    if(d.k==='hi')c._n=String(d.n||'').slice(0,8);
    if(d.k==='bye'){if(c===conn&&mode==='host')dead('對方離開了。');return}
@@ -480,11 +492,12 @@ async function host(keep,next){audio();closeNet();
    if(c!==conn)return;lastRx=performance.now();
    if(d.k==='i'&&mode==='host'){if(d.gi!==gid||+d.q<gq)return;if(+d.q>gq){gq=+d.q;gqAt=performance.now()}rtt=+d.r||0;const n=+d.n;if(n>inp[1].n)inp[1].n=n;inp[1].h=!!d.h;inp[1].m=clamp(d.m|0,-1,1);if(+d.a>inp[1].a)inp[1].a=+d.a;if(+d.d>inp[1].d)inp[1].d=d.d|0}
    if(d.k==='again'){again[1]=true;chs[1]=clamp(d.c|0,0,NC-1);if(ovShown&&!again[0])$('oMsg').textContent='對方想再來一場';tryAgain()}});
-  c.on('close',()=>{lookers.delete(c);if(specs.delete(c))watchers=specs.size;if(c===conn)conn=null});c.on('error',()=>{})});
- p.on('error',e=>{if(p!==peer||conn)return;if(e.type==='unavailable-id'){if(keep&&keepN++<5)retry=setTimeout(()=>host(true),2500);else if(keep)host();else host(false,true)}else if(e.type!=='peer-unavailable')$('wMsg').textContent='連線伺服器沒有回應，請取消後再試一次。'});
- p.on('disconnected',()=>{if(p===peer&&!p.destroyed)setTimeout(()=>{if(p===peer&&p.disconnected&&!p.destroyed)p.reconnect()},800)})}
-function wire(p,code,sit,setSit){const c=conn=p.connect(PRE+code,{serialization:'json',reliable:false}),inGame=()=>mode==='guest'||mode==='watch';let seated=false;
- c.on('open',()=>{if(c===conn)c.send({k:'hi',id:myId,c:myCh,n:nick(),w:sit()?1:0})});
+  c.on('close',()=>{if(specs.delete(c))watchers=specs.size;if(c===conn)conn=null});c.on('error',()=>{})});
+ p.on('error',e=>{if(p!==peer||conn)return;if(e.type==='unavailable-id'){clearTimeout(retry);if(keep&&keepN++<5)retry=setTimeout(()=>host(true),2500);else if(keep)host();else host(false,true)}else if(e.type!=='peer-unavailable')$('wMsg').textContent='連線伺服器沒有回應，請取消後再試一次。'});
+ p.on('disconnected',()=>{if(p===peer&&!p.destroyed&&!p._ren)setTimeout(()=>{if(p===peer&&p.disconnected&&!p.destroyed)p.reconnect()},800)})}
+let gate=null; // 正在撥號的房間：{code,ok 已按加入,sit 觀戰,fire 連上後待送出}
+function wire(p,code,sit,setSit,G){const c=conn=p.connect(PRE+code,{serialization:'json',reliable:false}),inGame=()=>mode==='guest'||mode==='watch';let seated=false;
+ c.on('open',()=>{const hi=()=>{if(c===conn)c.send({k:'hi',id:myId,c:myCh,n:nick(),w:sit()?1:0})};if(!G||G.ok)hi();else G.fire=hi});
  c.on('data',d=>{if(c!==conn||!d||typeof d!=='object')return;lastRx=performance.now();
   if(d.k==='bye'){if(inGame()||seated)dead(sit()?'房主離開，比賽結束了。':'對方離開了。');return}
   if(d.k==='em'){if(inGame())addEmo(clamp(d.w|0,0,2),d.e|0,d.n);return}
@@ -496,35 +509,51 @@ function wire(p,code,sit,setSit){const c=conn=p.connect(PRE+code,{serialization:
 // 斷線（切去別的 App、鎖屏、換網路）後自動接回，最多試 40 秒
 const GIVEUP=40000;
 function rejoin(){if(rj)return;rj=performance.now();const w=mode==='watch'||me===-1&&mode!=='guest';let sit=w;
- const go=()=>{if(!rj)return;if(performance.now()-rj>GIVEUP){dead('連線斷了，接不回來。');return}
-  try{peer&&peer.destroy()}catch(e){}const p=peer=new Peer(opts());p.on('open',()=>{if(p===peer)wire(p,roomCode,()=>sit,v=>{sit=v})});p.on('error',()=>{});rjT=setTimeout(go,5000)};go()}
-async function join(code,watch){code=String(code);if(!/^[1-8]$/.test(code))return;
- audio();closeNet();roomCode=code;let sit=!!watch;const inGame=()=>mode==='guest'||mode==='watch';waitUI(sit?'觀戰':'加入房間',code+' 號房','連線中…',false);try{await lib()}catch(e){return $('wMsg').textContent='載入連線元件失敗，請檢查網路後重試。'}
- if($('wait').hidden)return;const p=peer=new Peer(opts());let tries=0;
- const go=()=>{if(p!==peer||inGame())return;if(tries++>12){$('wMsg').textContent='連不上這個房間。請確認房號，也請房主停在等待畫面。如果都沒錯，兩支手機改連同一個 Wi-Fi 再試。';return}
-  const c=wire(p,code,()=>sit,v=>{sit=v});
-  retry=setTimeout(()=>{if(p===peer&&!inGame()&&!c.open){c.close();go()}},8000)};
- p.on('open',()=>{if(!tries)go()});
- p.on('error',e=>{if(p!==peer||inGame()||conn&&conn.open)return;clearTimeout(retry);if(e.type==='peer-unavailable'){$('wMsg').textContent='房主還沒回到遊戲，自動重試中…';retry=setTimeout(go,2000)}else $('wMsg').textContent='連線伺服器沒有回應，請取消後再試一次。'})}
+ const go=()=>{if(!rj)return;clearTimeout(rjT);if(performance.now()-rj>GIVEUP){dead('連線斷了，接不回來。');return}
+  try{peer&&peer.destroy()}catch(e){}const p=peer=new Peer(opts());p.on('open',()=>{if(p===peer)wire(p,roomCode,()=>sit,v=>{sit=v})});
+  p.on('error',e=>{if(p===peer&&rj&&e.type==='peer-unavailable'){clearTimeout(rjT);rjT=setTimeout(go,1200)}});rjT=setTimeout(go,p.open?12000:13000)};go()}
+// 撥號：選角色時就先在背景連線，按「加入」時多半已經連好
+async function dial(code){closeNet();roomCode=code;const G=gate={code,ok:false,sit:false,fire:null,msg:'連到配對伺服器…'},live=()=>gate===G,inGame=()=>mode==='guest'||mode==='watch';
+ const say=t=>{G.msg=t;if(live()&&G.ok&&!inGame())$('wMsg').textContent=t};let tries=0,opens=0,blocked=0;
+ try{await lib()}catch(e){return say('載入連線元件失敗，請檢查網路後重試。')}
+ const open=()=>{if(!live()||inGame())return;if(peer)try{peer.destroy()}catch(e){}const p=peer=new Peer(opts());
+  const slow=setTimeout(()=>{if(live()&&p===peer&&!p.open){if(++opens>5)return say('配對伺服器沒有回應，請檢查網路，取消後再試一次。');say('配對伺服器回應比較慢，重試中…');open()}},7000);
+  const go=()=>{if(!live()||p!==peer||inGame())return;clearTimeout(retry);
+   if(tries++>8)return say(blocked>1?'兩邊的網路擋住直連，連不起來。請兩支手機都改用 Wi-Fi，或換另一個人開房。':'連不上這個房間。請房主停在等待畫面，再重新加入。');
+   if(tries===1)say('正在找房主…');const c=wire(p,code,()=>G.sit,v=>{G.sit=v},G),t0=performance.now();let n=0;
+   const watch=()=>{if(!live()||c!==conn||c.open||inGame())return;const pc=c.peerConnection,found=pc&&pc.remoteDescription,st=pc&&pc.iceConnectionState,t=performance.now()-t0;
+    if(found&&!n){n=1;say('找到房主了，正在接通…')}if(found&&t>7000&&n===1){n=2;say('接通比較慢，多半是電信網路的限制，兩邊都用 Wi-Fi 會快很多…')}
+    if(!found&&t>5000&&!n)say('房主沒有回應，可能切到別的 App 了，持續重試中…');
+    if(st==='failed'||t>(found?18000:9000)){if(found)blocked++;try{c.close()}catch(e){}go();return}
+    retry=setTimeout(watch,300)};retry=setTimeout(watch,300)};
+  p.on('open',()=>{clearTimeout(slow);if(!tries||!conn||!conn.open)go()});
+  p.on('error',e=>{if(!live()||p!==peer||inGame()||conn&&conn.open)return;if(e.type==='peer-unavailable'){clearTimeout(retry);say('房主還沒回到遊戲，自動重試中…');retry=setTimeout(go,1500)}else if(!p.open){clearTimeout(slow);clearTimeout(retry);if(++opens>5)return say('配對伺服器沒有回應，請檢查網路，取消後再試一次。');retry=setTimeout(open,1500)}})};
+ open()}
+function join(code,watch){code=String(code);if(!/^[1-8]$/.test(code))return;audio();if(!(gate&&gate.code===code))dial(code);
+ const G=gate;G.sit=!!watch;G.ok=true;waitUI(watch?'觀戰':'加入房間',code+' 號房',G.msg,false);if(G.fire)G.fire()}
 $('bHost').onclick=()=>host();
-const goJoin=(n,a)=>{abil=!!a;choose('選好角色就開打','加入 '+n+' 號房',()=>myCh,setMe,()=>join(n),()=>{audio();full();join(n,true)})};
+const goJoin=(n,a)=>{n=String(n);dial(n);abil=!!a;choose('選好角色就開打','加入 '+n+' 號房',()=>myCh,setMe,()=>join(n),()=>{audio();full();join(n,true)})};
 
 /* ========== 大廳：首頁逐間詢問 1~8 號房，有人就接著收即時比分 ========== */
 let lob=null,lobAt=0,lobErr=0,lobR={};
 const lobOn=()=>mode==='demo'&&!$('menu').hidden&&!document.hidden;
 function lobStop(){const p=lob;lob=null;lobR={};if(p)try{p.destroy()}catch(e){}}
-function lobFree(n,wait){const q=lobR[n];if(!q)return;const c=q.c;q.c=null;q.info=null;q.asked=true;q.next=performance.now()+wait;if(c)try{c.close()}catch(e){}roomsUI()}
 async function lobTick(){const now=performance.now();if(!lobOn()){if(lob){lobStop();roomsUI()}return}
- if(!lob){if(now<lobAt)return;lobAt=now+8000;try{await lib()}catch(e){lobErr++;return roomsUI()}if(!lobOn()||lob)return;const p=lob=new Peer(opts());
+ if(!lob){if(now<lobAt)return;lobAt=now+6000;let sdp;try{await lib();sdp=await sdpTpl()}catch(e){tpl=null;lobErr++;return roomsUI()}if(!lobOn()||lob)return;const p=lob=new Peer(opts());p._t=now;p._sdp=sdp;
   p.on('open',()=>{if(p===lob){lobErr=0;p._ok=true;lobTick()}});
-  p.on('error',e=>{if(p!==lob)return;if(e.type==='peer-unavailable'){const m=/(\d)\D*$/.exec(e.message||'');if(m)lobFree(+m[1],7000)}else{lobErr++;lobStop();roomsUI()}});
-  p.on('disconnected',()=>{if(p===lob){lobStop();roomsUI()}});return}
- if(!lob._ok)return;
- for(let n=1;n<=ROOMS;n++){const q=lobR[n]=lobR[n]||{next:0};
-  if(q.c){if(now-q.at>(q.info?9000:10000))lobFree(n,q.info?500:5000);continue}
-  if(now<q.next)continue;const c=q.c=lob.connect(PRE+n,{serialization:'json'});q.at=now;if(!c){q.c=null;continue}
-  c.on('open',()=>c.send({k:'info'}));c.on('error',()=>{});c.on('close',()=>{if(q.c===c)lobFree(n,1500)});
-  c.on('data',d=>{if(q.c!==c||!d||d.k!=='room'||!Array.isArray(d.n)||!Array.isArray(d.c)||!Array.isArray(d.s))return;q.at=performance.now();q.asked=true;q.info=d;roomsUI()})}}
+  p.on('error',e=>{if(p===lob&&e.type!=='peer-unavailable'){lobErr++;lobStop();roomsUI()}}); // 空房間會回 peer-unavailable，正常
+  p.on('disconnected',()=>{if(p===lob&&!p._ren){lobStop();roomsUI()}});
+  tapSig(p,(src,d)=>{if(p!==lob||!d)return;const n=+src.slice(PRE.length),q=lobR[n];if(!q||src.slice(0,PRE.length)!==PRE||d.k!=='room'||!Array.isArray(d.n)||!Array.isArray(d.c)||!Array.isArray(d.s))return;q.info=d;q.at=performance.now();q.asked=true;roomsUI()});return}
+ if(renew(lob)){lob._ok=false;lob._t=now;return}
+ if(!lob._ok){if(now-lob._t>7000){lobErr++;lobAt=0;lobStop()}return}
+ const ask=n=>{lobR[n].sent=now;sig(lob,PRE+n,'info',lob._sdp)},ids=Array.from({length:ROOMS},(_,i)=>i+1);
+ if(!lob._first){lob._first=now;for(const n of ids){lobR[n]={sent:0};ask(n)}return} // 一開始 8 間一次問完，之後放慢
+ if(now-lob._first>2200)for(const n of ids)lobR[n].asked=true;
+ const live=ids.filter(n=>lobR[n].info),old=l=>l.sort((a,b)=>lobR[a].sent-lobR[b].sent)[0];
+ for(const n of live)if(now-lobR[n].at>14000)lobR[n].info=null;
+ // 房主收到太多詢問時，伺服器會暫停轉送給他，別人就加入不了，所以問得越少越好：有人的房 5 秒一次，空房輪流 1.9 秒問一間
+ if(now-lob._first>3500){const due=live.filter(n=>now-lobR[n].sent>4900);if(due.length)ask(old(due));else if(now-(lob._sw||0)>1850){const rest=ids.filter(n=>!lobR[n].info);if(rest.length){lob._sw=now;ask(old(rest))}}}
+ roomsUI()}
 setInterval(lobTick,1000);
 let roomSig='';
 function roomsUI(){const L=[];for(let n=1;n<=ROOMS;n++)if(lobR[n]&&lobR[n].info)L.push([n,lobR[n].info]);const done=Object.values(lobR).filter(q=>q.asked).length>=ROOMS;
