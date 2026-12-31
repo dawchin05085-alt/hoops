@@ -143,7 +143,7 @@ const CHARS=[
  {n:'9',b:[4,4,3,2,2],t:'體力王',d:'跳躍省體力、回得快，比較容易被抄',skin:'#c98352',hair:'#2a1a14',shirt:'#e8742a',hs:'puff',jump:1.04,spd:1.06,err:.95,far:1,keep:.9,mass:.95,clk:8,sta:.65},
  {n:'10',b:[3,5,3,3,2],t:'突破手',d:'帶球跑最快，衝進去就甩開人，身體較單薄',skin:'#f0c08a',hair:'#2a2420',shirt:'#2aa7a0',hs:'mohawk',jump:1.02,spd:1.04,err:.98,far:1.05,keep:1.05,mass:.9,clk:8,drive:1.2},
  {n:'11',b:[3,3,5,2,3],t:'中距離王',d:'三分線內投籃最準，三分普通',skin:'#a5633f',hair:'#2a2420',shirt:'#3a3f8f',hs:'band',jump:1.02,spd:.98,err:.95,far:1.1,keep:.95,mass:1,clk:8,mid:.68},
- {n:'12',b:[1,1,1,1,1],t:'拳王',d:'其他能力全部偏低，但出拳幾乎不耗體力，能一直揍',skin:'#a26141',hair:'#1c1a18',shirt:'#8e1b2e',hs:'band',jump:.94,spd:.93,err:1.2,far:1.3,keep:.85,mass:.88,clk:8,punch:8}];
+ {n:'12',b:[1,1,1,1,1],t:'拳王',d:'其他能力全部偏低，但出拳幾乎不耗體力，能一直揍',skin:'#a26141',hair:'#1c1a18',shirt:'#8e1b2e',hs:'band',jump:.88,spd:.85,err:1.5,far:1.6,keep:.7,mass:.8,clk:8,punch:8}];
 const NC=CHARS.length,FAIR={jump:1,spd:1,err:1,far:1,keep:1,mass:1,clk:8},st=i=>abil&&(fight||!CHARS[chs[i]].punch)?CHARS[chs[i]]:FAIR,pcost=i=>fight?st(i).punch||ST_PUNCH:ST_JUMP; // 出拳所需體力
 let fight=true; // false 不扁人模式（拳王改用一般能力）
 let abil=false; // false 純外觀、true 能力差異
@@ -446,7 +446,7 @@ function finish(win,s,k){if(ovShown)return;ovShown=true;$('oTitle').textContent=
 function dead(msg){if(mode==='demo'&&$('wait').hidden)return;closeNet();mode='ended';$('oTitle').textContent='連線中斷';$('oScore').textContent='';$('oMsg').textContent=msg;$('bAgain').hidden=$('oSide').hidden=$('oEmo').hidden=true;show('over')}
 
 /* ========== 連線（PeerJS：房主計算，來賓傳按鍵） ========== */
-const PRE='dunk-brawl-v17-',ROOMS=8; // 固定 1~8 號房，首頁才能逐間詢問有沒有人
+const PRE='dunk-brawl-v18-',ROOMS=8; // 固定 1~8 號房，首頁才能逐間詢問有沒有人
 let libP=null;const lib=()=>window.Peer?Promise.resolve():libP=libP||new Promise((ok,no)=>{const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js';s.onload=ok;s.onerror=()=>{libP=null;s.remove();no()};document.head.append(s)});
 const opts=()=>window.PEER_OPTS||{};
 function tx(o){if(conn&&conn.open)try{conn.send(o)}catch(e){}}
